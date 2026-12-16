@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "conveyor-engineering-system"
+version = "1.0.0"
+description = "Conveyor Engineering System: calculation engine, reports and PySide6 UI"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "CES Development Team"}]
+dependencies = [
+    "numpy>=1.26",
+    "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.6"]
+report = ["reportlab>=4.0", "openpyxl>=3.1"]
+plot = ["matplotlib>=3.8"]
+dev = ["pytest>=8.0", "hypothesis>=6.0"]
+all = [
+    "PySide6>=6.6",
+    "reportlab>=4.0",
+    "openpyxl>=3.1",
+    "matplotlib>=3.8",
+    "pytest>=8.0",
+    "hypothesis>=6.0",
+]
+
+[project.scripts]
+ces-conveyor = "conveyor_engineering.ui.main:main"
+ces-calc = "conveyor_engineering.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
