@@ -42,7 +42,7 @@ def test_existing_mode_requires_motor_and_gearbox_input_speed_match():
             motor=MotorSpec(speed_rpm=1450.0),
             gearbox=GearboxSpec(
                 calculation_mode="existing",
-                input_speed_rpm=1450.0,
+                input_speed_rpm=1400.0,
                 existing_output_speed_rpm=50.0,
             ),
         )
