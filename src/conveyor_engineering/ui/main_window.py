@@ -1,8 +1,7 @@
-"""PySide6 desktop interface for the Conveyor Engineering System.
+"""Lightweight four-page PySide6 desktop interface for CES.
 
-The GUI contains a single input form and nine navigation pages.  Every
-"calculate" action calls the same :func:`conveyor_engineering.engine.analyze_system`
-used by the CLI/tests; no formula lives in the view.
+Every calculate action uses the same analysis engine as the CLI and tests.
+The GUI does not import plotting or report backends until the user requests them.
 """
 
 from __future__ import annotations
