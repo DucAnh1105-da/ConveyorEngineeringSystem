@@ -355,9 +355,12 @@ class ConveyorEngine:
         )
 
         # ---------- power requirement ----------
-        eta_gearbox = 1.0
-        for stage in gearbox_spec.stages:
-            eta_gearbox *= stage.efficiency
+        if gearbox_spec.calculation_mode == "existing":
+            eta_gearbox = gearbox_spec.existing_efficiency
+        else:
+            eta_gearbox = 1.0
+            for stage in gearbox_spec.stages:
+                eta_gearbox *= stage.efficiency
         eta_coupling = drive.coupling.efficiency
         p_belt = resistance.f_running_n * conveyor.speed_m_s
         p_motor_shaft = p_belt / (eta_gearbox * eta_coupling)
