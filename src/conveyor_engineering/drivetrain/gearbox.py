@@ -22,6 +22,7 @@ __all__ = [
     "GearboxStageResult",
     "GearboxDesignResult",
     "design_gearbox",
+    "use_existing_gearbox",
 ]
 
 
@@ -166,5 +167,51 @@ def design_gearbox(stages: List[GearStage], input_torque_nm: float,
         efficiency=total_eff,
         loss_w=loss,
         status=status,
+        warnings=warnings,
+    )
+
+
+def use_existing_gearbox(input_torque_nm: float, input_speed_rpm: float,
+                         output_speed_rpm: float, efficiency: float,
+                         target_ratio: Optional[float] = None) -> GearboxDesignResult:
+    """Build a gearbox power-flow result from an already-designed gearbox.
+
+    No tooth geometry or gear-strength model is evaluated in this mode.
+    Input/output speed and overall efficiency must come from the user's
+    gearbox calculations, drawing, or manufacturer data.
+    """
+    if input_torque_nm <= 0 or input_speed_rpm <= 0 or output_speed_rpm <= 0:
+        raise ValueError("Existing gearbox torque and speeds must be > 0")
+    if not 0 < efficiency <= 1:
+        raise ValueError("Existing gearbox efficiency must be in (0, 1]")
+
+    ratio = input_speed_rpm / output_speed_rpm
+    if ratio <= 0:
+        raise ValueError("Existing gearbox ratio must be > 0")
+    input_power = input_torque_nm * 2.0 * math.pi * input_speed_rpm / 60.0
+    output_power = input_power * efficiency
+    output_torque = output_power / (2.0 * math.pi * output_speed_rpm / 60.0)
+    loss = input_power - output_power
+    warnings: List[str] = []
+    if target_ratio is not None and target_ratio > 0:
+        deviation = abs(ratio / target_ratio - 1.0)
+        if deviation > 0.02:
+            warnings.append(
+                f"Existing gearbox ratio {ratio:.3f} differs from conveyor "
+                f"target {target_ratio:.3f} by {deviation * 100:.1f}%."
+            )
+    return GearboxDesignResult(
+        stages=[],
+        total_ratio=ratio,
+        target_ratio=target_ratio,
+        input_torque_nm=input_torque_nm,
+        output_torque_nm=output_torque,
+        input_speed_rpm=input_speed_rpm,
+        output_speed_rpm=output_speed_rpm,
+        input_power_w=input_power,
+        output_power_w=output_power,
+        efficiency=efficiency,
+        loss_w=loss,
+        status=STATUS_WARNING if warnings else STATUS_OK,
         warnings=warnings,
     )

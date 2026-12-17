@@ -73,7 +73,12 @@ class GearStage(_Base):
 
 
 class GearboxSpec(_Base):
+    # "design" calculates supported spur/helical stages; "existing" imports
+    # the rated kinematic/efficiency data of an already-designed gearbox.
+    calculation_mode: Literal["design", "existing"] = "design"
     type: Literal["spur", "helical"] = "helical"
+    existing_output_speed_rpm: float | None = Field(default=None, gt=0)
+    existing_efficiency: float = Field(default=0.90, gt=0, le=1)
     stages: List[GearStage] = Field(default_factory=lambda: [
         GearStage(teeth_pinion=20, teeth_gear=84),
         GearStage(teeth_pinion=25, teeth_gear=90, module_mm=3.0),
@@ -86,14 +91,21 @@ class GearboxSpec(_Base):
 
     @model_validator(mode="after")
     def _check_stages(self):
-        if not self.stages:
-            raise ValueError("A gearbox must have at least one stage")
-        if len(self.stages) > 2:
-            raise ValueError("This CES version supports 1 or 2 gear stages")
+        if self.calculation_mode == "design":
+            if not self.stages:
+                raise ValueError("A gearbox must have at least one stage")
+            if len(self.stages) > 2:
+                raise ValueError("This CES version supports 1 or 2 gear stages")
+        elif self.existing_output_speed_rpm is None:
+            raise ValueError(
+                "existing_output_speed_rpm is required in existing gearbox mode"
+            )
         return self
 
     @property
     def ratio(self) -> float:
+        if self.calculation_mode == "existing":
+            return self.input_speed_rpm / self.existing_output_speed_rpm
         value = 1.0
         for stage in self.stages:
             value *= stage.ratio
@@ -240,6 +252,19 @@ class DriveSpec(_Base):
     motor: MotorSpec = Field(default_factory=MotorSpec)
     gearbox: GearboxSpec = Field(default_factory=GearboxSpec)
     coupling: CouplingSpec = Field(default_factory=CouplingSpec)
+
+    @model_validator(mode="after")
+    def _check_existing_gearbox_speed(self):
+        if self.gearbox.calculation_mode == "existing":
+            if abs(self.motor.speed_rpm - self.gearbox.input_speed_rpm) > max(
+                1.0, 0.01 * self.motor.speed_rpm
+            ):
+                raise ValueError(
+                    "In existing gearbox mode, gearbox.input_speed_rpm must "
+                    "match motor.speed_rpm within 1%; enter the actual motor "
+                    "and gearbox input speed consistently."
+                )
+        return self
 
 
 class SystemInput(_Base):
