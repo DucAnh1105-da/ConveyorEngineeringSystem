@@ -34,8 +34,8 @@ thiết bị được chứng nhận, phê duyệt nhà sản xuất hoặc ki�
 - Báo cáo PDF (công thức, thay số, intermediate inputs, bảng BOM, charts,
   kết luận) và Excel (Input, từng phần tính toán, Verification Summary, Charts,
   BOM, Notes).
-- Giao diện PySide6 9 trang, nhập liệu có kiểm tra, kết quả bảng/biểu đồ, lưu/mở
-  dự án JSON, xuất báo cáo, lịch sử tính toán SQLite.
+- Giao diện PySide6 gọn 4 trang: Overview, Inputs, Results, Reports; biểu đồ không tải trong giao diện chính.
+- Lưu/mở dự án JSON, xuất báo cáo PDF/Excel và lịch sử tính toán SQLite theo nhu cầu.
 - Tối ưu sàng lọc băng tải theo chiều rộng và tốc độ; tìm lưới thiết kế.
 - Adapter MecEng để đối chiếu von Mises; adapter Gmsh/Ansys/SolidWorks là điểm
   mở rộng có kiểm tra availability, không giả tạo kết quả.
@@ -79,7 +79,7 @@ cd C:\Users\admin\ConveyorEngineeringSystem
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e ".[all]"
+pip install -e ".[gui]"
 ```
 
 Trên bash/WSL (nếu dùng):
@@ -90,13 +90,17 @@ source .venv/bin/activate
 pip install -e ".[all]"
 ```
 
-Các extras:
+Cài đặt theo đúng chức năng để tránh tải thư viện không cần thiết:
 
-- `gui`: PySide6
-- `report`: ReportLab, openpyxl
-- `plot`: Matplotlib (charts)
-- `dev`: pytest, Hypothesis
-- `all`: toàn bộ trên plus pytest/hypothesis
+- Core/CLI: `pip install -e .` (NumPy, Pydantic).
+- Desktop GUI: `pip install -e ".[gui]"` (chỉ bổ sung PySide6).
+- Xuất PDF/Excel: `pip install -e ".[report]"` (ReportLab, openpyxl).
+- Biểu đồ trong PDF: `pip install -e ".[plot]"` (Matplotlib, tùy chọn).
+- Phát triển/kiểm thử: `pip install -e ".[dev]"` (pytest, Hypothesis).
+- Cài đầy đủ: `pip install -e ".[all]"` chỉ khi thực sự cần mọi chức năng.
+
+GUI không cần Matplotlib, ReportLab hoặc openpyxl để khởi chạy. PDF vẫn có thể
+được xuất không kèm biểu đồ khi chưa cài extra `plot`; biểu đồ là phần tùy chọn.
 
 `mecheng` (repo tham khảo) là optional: nếu cài, engine chạy cross-check von Mises;
 nếu không, section verification ghi “skipped” thay vì lỗi. Không sửa repo MecEng.
@@ -115,11 +119,11 @@ hoặc:
 python -m conveyor_engineering.ui.main
 ```
 
-Các trang: Dashboard, Conveyor Specification, Conveyor Mechanics, Motor Selection,
-Gearbox Design, Shaft & Bearing, Pulley & Roller, System Verification, Engineering
-Reports. Nhập dữ liệu ở trang 2 (hoặc “Load example”), bấm **Calculate all**; các
-trang kết quả tự cập nhật. Dashboard có biểu đồ safety factor, bảng kết quả chính
-và log cảnh báo. Có Save/Open project, Export PDF/Excel, Save history.
+Giao diện gồm 4 trang: Overview, Inputs, Results và Reports. Nhập dữ liệu ở
+Inputs (hoặc “Load example”), bấm **Calculate all**; mọi nhóm kết quả được hiển
+thị trong một bảng Results. Overview hiển thị thông số chính và cảnh báo.
+Reports chứa chức năng xuất PDF/Excel và lưu lịch sử. Giao diện không nhúng
+Matplotlib canvas để giảm phụ thuộc và thời gian khởi chạy.
 
 ### Ví dụ dùng thử
 
