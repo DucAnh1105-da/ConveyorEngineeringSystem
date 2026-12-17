@@ -29,7 +29,7 @@ from .conveyor.geometry import build_geometry
 from .conveyor.resistance import calculate_resistance
 from .conveyor.startup import calculate_startup, idler_mass_and_inertia
 from .drivetrain.coupling import check_coupling
-from .drivetrain.gearbox import design_gearbox
+from .drivetrain.gearbox import design_gearbox, use_existing_gearbox
 from .drivetrain.motor import select_motor
 from .drivetrain.power_flow import build_power_flow
 from .integrations import mecheng_adapter
@@ -445,17 +445,29 @@ class ConveyorEngine:
                         / (math.pi * spec.pulley.drive_diameter_m))
         target_ratio = motor_spec.speed_rpm / pulley_speed
         input_torque = p_motor_shaft / omega_motor
-        gearbox = design_gearbox(
-            gearbox_spec.stages, input_torque, gearbox_spec.input_speed_rpm,
-            target_ratio=target_ratio,
-        )
+        if gearbox_spec.calculation_mode == "existing":
+            gearbox = use_existing_gearbox(
+                input_torque_nm=input_torque,
+                input_speed_rpm=motor_spec.speed_rpm,
+                output_speed_rpm=gearbox_spec.existing_output_speed_rpm,
+                efficiency=gearbox_spec.existing_efficiency,
+                target_ratio=target_ratio,
+            )
+        else:
+            gearbox = design_gearbox(
+                gearbox_spec.stages, input_torque, motor_spec.speed_rpm,
+                target_ratio=target_ratio,
+            )
         analysis.sections["gearbox_design"] = SectionResult(
             key="gearbox_design",
-            title="Gearbox and gear design",
+            title=("Existing gearbox operating data" if gearbox_spec.calculation_mode == "existing"
+                   else "Gearbox and gear design"),
             quantities=[
                 _q("Total ratio", gearbox.total_ratio, "-",
-                   "Product of stage tooth ratios",
-                   {"stages": [s.pair.ratio for s in gearbox.stages]}, "", ""),
+                   ("n_in/n_out from existing gearbox data" if gearbox_spec.calculation_mode == "existing"
+                    else "Product of stage tooth ratios"),
+                   {"input_rpm": gearbox.input_speed_rpm,
+                    "output_rpm": gearbox.output_speed_rpm}, "", ""),
                 _q("Target ratio", target_ratio, "-",
                    "n_motor / n_pulley",
                    {"motor_rpm": motor_spec.speed_rpm,
@@ -472,7 +484,8 @@ class ConveyorEngine:
                    {"input_rpm": gearbox_spec.input_speed_rpm,
                     "ratio": gearbox.total_ratio}, "", ""),
                 _q("Efficiency", gearbox.efficiency, "-",
-                   "Product of mesh efficiencies", {}, "", ""),
+                   ("User-supplied overall gearbox efficiency" if gearbox_spec.calculation_mode == "existing"
+                    else "Product of stage efficiencies"), {}, "", ""),
                 _q("Power loss", gearbox.loss_w, "W",
                    "P_loss = P_in - P_out", {}, "", ""),
             ],
@@ -528,11 +541,17 @@ class ConveyorEngine:
             ])
         analysis.sections["gear_design"] = SectionResult(
             key="gear_design",
-            title="Gear tooth checks",
+            title=("Gear tooth calculations skipped (existing gearbox mode)"
+                   if gearbox_spec.calculation_mode == "existing" else "Gear tooth checks"),
             quantities=gear_quantities,
-            warnings=[w for s in gearbox.stages for w in s.pair.warnings],
-            status=(STATUS_WARNING if any(s.pair.status != STATUS_OK
-                                         for s in gearbox.stages) else STATUS_OK),
+            warnings=([ "Gear geometry and tooth checks are intentionally skipped: "
+                        "the existing gearbox is represented by supplied input/output "
+                        "speeds and overall efficiency." ]
+                      if gearbox_spec.calculation_mode == "existing"
+                      else [w for s in gearbox.stages for w in s.pair.warnings]),
+            status=(STATUS_INFO if gearbox_spec.calculation_mode == "existing"
+                    else STATUS_WARNING if any(s.pair.status != STATUS_OK
+                                                for s in gearbox.stages) else STATUS_OK),
         )
 
         # ---------- power flow ----------
