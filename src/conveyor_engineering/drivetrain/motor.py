@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from ..core.data_models import MotorSpec
 from ..core.results import STATUS_ERROR, STATUS_OK, STATUS_WARNING
@@ -84,6 +84,7 @@ class MotorSelectionResult:
     acceleration_torque_nm: float
     starting_margin_nm: float
     status: str
+    supply_phases: str = "three_phase"
     warnings: List[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -99,6 +100,7 @@ class MotorSelectionResult:
             "starting_torque_nm": self.starting_torque_nm,
             "acceleration_torque_nm": self.acceleration_torque_nm,
             "starting_margin_nm": self.starting_margin_nm,
+            "supply_phases": self.supply_phases,
             "status": self.status,
             "warnings": self.warnings,
         }
@@ -118,7 +120,9 @@ def required_shaft_power(transmission_force_n: float, belt_speed_m_s: float,
 
 def select_motor(required_shaft_power_w: float, motor_spec: MotorSpec,
                  acceleration_torque_nm: float = 0.0,
-                 voltage_v: float = 400.0) -> MotorSelectionResult:
+                 voltage_v: float = 400.0,
+                 supply_phases: Literal["three_phase", "single_phase"] | None = None,
+                 ) -> MotorSelectionResult:
     if required_shaft_power_w < 0:
         raise ValueError("Required shaft power cannot be negative")
     sf = motor_spec.service_factor
@@ -158,13 +162,19 @@ def select_motor(required_shaft_power_w: float, motor_spec: MotorSpec,
     rated_torque = selected.rated_torque_nm
     starting_torque = rated_torque * selected.starting_torque_ratio
     input_power_kw = (required_shaft_power_w / 1000.0 / selected.efficiency)
-    if voltage_v > 0 and selected.efficiency > 0:
-        current = (input_power_kw * 1000.0
-                   / (math.sqrt(3.0) * voltage_v * selected.efficiency
-                      * selected.power_factor))
+    phases = supply_phases or motor_spec.supply_phases
+    if voltage_v > 0 and selected.power_factor > 0:
+        # P_input is already the electrical input; efficiency must NOT be
+        # applied again here.  Three-phase: I=P/(sqrt(3)*U*cos(phi));
+        # single-phase: I=P/(U*cos(phi)).
+        if phases == "single_phase":
+            current = (input_power_kw * 1000.0
+                       / (voltage_v * selected.power_factor))
+        else:
+            current = (input_power_kw * 1000.0
+                       / (math.sqrt(3.0) * voltage_v * selected.power_factor))
     else:
         current = 0.0
-    margin = starting_torque - (rated_torque * 0.0 + acceleration_torque_nm)
     # The load torque at the motor is the required shaft power at speed.
     load_torque_nm = required_shaft_power_w * 60.0 / (2.0 * math.pi * motor_spec.speed_rpm)
     margin = starting_torque - (load_torque_nm + acceleration_torque_nm)
@@ -196,6 +206,7 @@ def select_motor(required_shaft_power_w: float, motor_spec: MotorSpec,
         starting_torque_nm=starting_torque,
         acceleration_torque_nm=acceleration_torque_nm,
         starting_margin_nm=margin,
+        supply_phases=phases,
         status=status,
         warnings=warnings,
     )

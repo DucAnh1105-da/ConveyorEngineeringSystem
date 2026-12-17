@@ -27,6 +27,7 @@ from .conveyor.belt_tension import belt_tensions
 from .conveyor.capacity import calculate_capacity
 from .conveyor.geometry import build_geometry
 from .conveyor.resistance import calculate_resistance
+from .conveyor.startup import calculate_startup, idler_mass_and_inertia
 from .drivetrain.coupling import check_coupling
 from .drivetrain.gearbox import design_gearbox
 from .drivetrain.motor import select_motor
@@ -34,7 +35,7 @@ from .drivetrain.power_flow import build_power_flow
 from .integrations import mecheng_adapter
 from .mechanical.bearing import select_bearing
 from .mechanical.frame import design_frame
-from .mechanical.pulley import drive_pulley
+from .mechanical.pulley import drive_pulley, pulley_mass_components
 from .mechanical.roller import idler_roller
 from .mechanical.shaft import design_shaft
 
@@ -145,8 +146,104 @@ class ConveyorEngine:
             inputs={"geometry": geometry.to_dict()},
         )
 
+        # ---------- start-up dynamics ----------
+        idler_count = max(
+            1, math.ceil(conveyor.length_m / spec.pulley.idler_spacing_m)
+        )
+        idler_mass, _ = idler_mass_and_inertia(
+            spec.pulley.idler_diameter_m,
+            spec.pulley.idler_face_m,
+            _material(spec.pulley.idler_material).density_kgm3,
+            idler_count,
+        )
+        pulley_components = pulley_mass_components(
+            spec.pulley.drive_diameter_m,
+            spec.pulley.drive_face_m,
+            _material(spec.pulley.drive_material),
+            spec.pulley.drive_lagging_mm,
+            spec.pulley.shell_thickness_mm,
+            spec.pulley.end_disc_thickness_mm,
+            spec.pulley.hub_diameter_m,
+            spec.pulley.hub_length_m,
+        )
+        startup = calculate_startup(
+            conveyor,
+            geometry.belt_mass_per_m_kg,
+            geometry.material_mass_per_m_kg,
+            spec.pulley.drive_diameter_m / 2.0,
+            pulley_components.inertia_kgm2,
+            idler_mass,
+            spec.pulley.idler_diameter_m,
+            idler_count,
+            gearbox_spec.ratio,
+            motor_spec.speed_rpm,
+            conveyor.start_time_s,
+            motor_inertia_kgm2=(motor_spec.inertia_kgm2 or 0.0),
+            gearbox_inertia_kgm2=(gearbox_spec.inertia_kgm2 or 0.0),
+            coupling_inertia_kgm2=(drive.coupling.inertia_kgm2 or 0.0),
+        )
+        analysis.sections["startup_dynamics"] = SectionResult(
+            key="startup_dynamics",
+            title="Start-up dynamics",
+            quantities=[
+                _q("Equivalent belt/material mass", startup.equivalent_mass_kg, "kg",
+                   "m_eq=(m_belt+m_G)*L",
+                   {"length_m": conveyor.length_m,
+                    "belt_mass_per_m": geometry.belt_mass_per_m_kg,
+                    "material_mass_per_m": geometry.material_mass_per_m_kg},
+                   ["Entire loaded belt is accelerated; structure excluded"]),
+                _q("Mass inertia at pulley", startup.mass_inertia_kgm2, "kg.m2",
+                   "J_mass=m_eq*R^2",
+                   {"equivalent_mass_kg": startup.equivalent_mass_kg,
+                    "pulley_radius_m": spec.pulley.drive_diameter_m / 2.0}),
+                _q("Drive inertia (pulley+idlers)", startup.drive_inertia_kgm2,
+                   "kg.m2", "J_drive=J_pulley+n*J_idler",
+                   {"pulley_inertia_kgm2": pulley_components.inertia_kgm2,
+                    "idler_count": idler_count},
+                   ["Idler inertia uses supplied mass/steel estimate"]),
+                _q("Motor reflected inertia", startup.motor_inertia_reflected_kgm2,
+                   "kg.m2",
+                   "J_motor_eq=J_m+J_c+J_gb/i^2",
+                   {"motor_inertia_kgm2": motor_spec.inertia_kgm2 or 0.0,
+                    "gearbox_inertia_kgm2": gearbox_spec.inertia_kgm2 or 0.0,
+                    "coupling_inertia_kgm2": drive.coupling.inertia_kgm2 or 0.0,
+                    "ratio": gearbox_spec.ratio}),
+                _q("Total reflected inertia",
+                   startup.total_inertia_reflected_kgm2, "kg.m2",
+                   "J_total=J_motor_eq+(J_mass+J_drive)/i^2"),
+                _q("Linear acceleration", startup.acceleration_m_s2, "m/s^2",
+                   "a=v/t_start",
+                   {"speed_m_s": conveyor.speed_m_s,
+                    "start_time_s": conveyor.start_time_s}),
+                _q("Pulley angular acceleration",
+                   startup.pulley_angular_acceleration_rad_s2, "rad/s^2",
+                   "alpha=v/(R*t_start)",
+                   {"pulley_radius_m": spec.pulley.drive_diameter_m / 2.0,
+                    "start_time_s": conveyor.start_time_s}),
+                _q("Starting acceleration force", startup.force_acceleration_n, "N",
+                   "F_A=(J_mass+J_drive)*v/(R^2*t_start)",
+                   {"mass_inertia_kgm2": startup.mass_inertia_kgm2,
+                    "drive_inertia_kgm2": startup.drive_inertia_kgm2,
+                    "speed_m_s": conveyor.speed_m_s,
+                    "start_time_s": conveyor.start_time_s},
+                   ["Quasi-static constant acceleration"]),
+                _q("Starting acceleration torque at motor",
+                   startup.torque_acceleration_motor_nm, "N.m",
+                   "T=J_total*omega_motor/t_start",
+                   {"total_inertia_kgm2": startup.total_inertia_reflected_kgm2,
+                    "motor_rpm": motor_spec.speed_rpm,
+                    "start_time_s": conveyor.start_time_s}),
+            ],
+            warnings=list(startup.warnings),
+            status=startup.status,
+            inputs={"startup": startup.to_dict()},
+        )
+
         # ---------- resistance ----------
         resistance = calculate_resistance(conveyor, geometry)
+        resistance.f_acceleration_start_n = startup.force_acceleration_n
+        resistance.f_start_n = (resistance.f_running_n
+                               + startup.force_acceleration_n)
         analysis.sections["conveyor_resistance"] = SectionResult(
             key="conveyor_resistance",
             title="Conveyor resistance forces",
@@ -165,11 +262,14 @@ class ConveyorEngine:
                     "incline_m": conveyor.incline_height_m},
                    ["Lifting force only; horizontal friction separate"],
                    REF_BELT),
-                _q("Starting acceleration force", resistance.f_acceleration_start_n,
-                   "N", "F_A = m_G*v^2 (start from rest)",
-                   {"material_mass_per_m": geometry.material_mass_per_m_kg,
-                    "speed_m_s": conveyor.speed_m_s},
-                   ["Transient start; not included in running power"],
+                _q("Starting acceleration force", startup.force_acceleration_n,
+                   "N",
+                   "F_A=(J_mass+J_drive)*v/(R^2*t_start)",
+                   {"equivalent_mass_kg": startup.equivalent_mass_kg,
+                    "drive_inertia_kgm2": startup.drive_inertia_kgm2,
+                    "speed_m_s": conveyor.speed_m_s,
+                    "start_time_s": conveyor.start_time_s},
+                   ["Quasi-static start; not included in running power"],
                    REF_BELT),
                 _q("Secondary resistance", resistance.f_secondary_n, "N",
                    "F_S = f_S*(m_belt+m_G)*g*cos(theta)*L",
@@ -258,7 +358,7 @@ class ConveyorEngine:
         eta_gearbox = 1.0
         for stage in gearbox_spec.stages:
             eta_gearbox *= stage.efficiency
-        eta_coupling = 1.0
+        eta_coupling = drive.coupling.efficiency
         p_belt = resistance.f_running_n * conveyor.speed_m_s
         p_motor_shaft = p_belt / (eta_gearbox * eta_coupling)
         analysis.sections["power_requirement"] = SectionResult(
@@ -281,9 +381,12 @@ class ConveyorEngine:
 
         # ---------- motor selection ----------
         omega_motor = 2.0 * math.pi * motor_spec.speed_rpm / 60.0
-        acceleration_torque = (resistance.f_acceleration_start_n
-                               * conveyor.speed_m_s / omega_motor)
-        motor = select_motor(p_motor_shaft, motor_spec, acceleration_torque)
+        acceleration_torque = startup.torque_acceleration_motor_nm
+        motor = select_motor(
+            p_motor_shaft, motor_spec, acceleration_torque,
+            voltage_v=spec.drive.supply_voltage_v,
+            supply_phases=motor_spec.supply_phases,
+        )
         analysis.sections["motor_selection"] = SectionResult(
             key="motor_selection",
             title="Motor selection",
@@ -307,21 +410,30 @@ class ConveyorEngine:
                    "T_start = T_rated * starting torque ratio",
                    {}, ""),
                 _q("Acceleration torque at motor", motor.acceleration_torque_nm,
-                   "N.m", "T_acc = F_A*v/omega_motor",
-                   {"force_n": resistance.f_acceleration_start_n,
-                    "speed_m_s": conveyor.speed_m_s,
-                    "motor_speed_rpm": motor_spec.speed_rpm}, "", ""),
+                   "N.m", "T_acc=J_total*omega_motor/t_start",
+                   {"total_inertia_kgm2": startup.total_inertia_reflected_kgm2,
+                    "motor_rpm": motor_spec.speed_rpm,
+                    "start_time_s": conveyor.start_time_s}, "", ""),
                 _q("Starting margin", motor.starting_margin_nm, "N.m",
                    "T_start - (T_load + T_acc)",
                    {}, "", ""),
+                _q("Supply voltage", spec.drive.supply_voltage_v, "V",
+                   "User/input", {"supply_voltage_v": spec.drive.supply_voltage_v},
+                   ["Three-phase default; single-phase also supported"]),
                 _q("Motor input power", motor.input_power_kw, "kW",
                    "P_in = P_shaft/eta_motor",
                    {"shaft_power_kw": motor.required_shaft_power_kw,
                     "efficiency": motor.motor_efficiency}, "", ""),
-                _q("Estimated line current (3-phase, 400 V)",
+                _q(f"Estimated line current ({'3-phase' if motor.supply_phases == 'three_phase' else 'single-phase'}, "
+                   f"{spec.drive.supply_voltage_v:.0f} V)",
                    motor.current_a, "A",
-                   "I = P_in*1000/(sqrt(3)*V*eta*PF)",
-                   {"voltage_v": 400.0}, ["Estimate only; use nameplate data"]),
+                   ("I = P_in*1000/(sqrt(3)*V*PF)"
+                    if motor.supply_phases == "three_phase"
+                    else "I = P_in*1000/(V*PF)"),
+                   {"voltage_v": spec.drive.supply_voltage_v,
+                    "power_factor": (motor.selected.power_factor
+                                    if motor.selected else None)},
+                   ["Estimate only; use nameplate data"]),
             ],
             warnings=list(motor.warnings),
             status=motor.status,
@@ -376,6 +488,24 @@ class ConveyorEngine:
                    pair.tangential_force_n, "N", "F_t = 2*T/d1",
                    {"torque_nm": stage.input_torque_nm,
                     "pinion_d_m": pair.pinion.pitch_diameter_m}, "", REF_GEAR),
+                _q(f"Stage {stage.stage_index} pinion pitch diameter",
+                   pair.pinion.pitch_diameter_m, "m",
+                   "d1 = m*z1", {"module_m": pair.pinion.module_m,
+                                 "teeth": pair.pinion.teeth}, "", REF_GEAR),
+                _q(f"Stage {stage.stage_index} gear pitch diameter",
+                   pair.gear.pitch_diameter_m, "m",
+                   "d2 = m*z2", {"module_m": pair.gear.module_m,
+                                 "teeth": pair.gear.teeth}, "", REF_GEAR),
+                _q(f"Stage {stage.stage_index} radial force",
+                   pair.radial_force_n, "N", "F_r = F_t/tan(psi)",
+                   {"tangential_n": pair.tangential_force_n,
+                    "helix_deg": pair.pinion.helix_angle_rad * 180.0 / math.pi},
+                   ["Zero for a spur pair"], REF_GEAR),
+                _q(f"Stage {stage.stage_index} axial force",
+                   pair.axial_force_n, "N", "F_a = F_t*tan(psi)",
+                   {"tangential_n": pair.tangential_force_n,
+                    "helix_deg": pair.pinion.helix_angle_rad * 180.0 / math.pi},
+                   ["Zero for a spur pair"], REF_GEAR),
                 _q(f"Stage {stage.stage_index} bending stress (pinion)",
                    pair.bending_stress_pinion_pa, "Pa",
                    "sigma = F_t/(m*b*Y) [Lewis]",
@@ -424,13 +554,19 @@ class ConveyorEngine:
                    "P_in - P_pulley", {}, "", ""),
                 _q("Gearbox output torque", flow.gearbox_output_torque_nm, "N.m",
                    "From stage torques", {}, "", ""),
+                _q("Coupling output torque", flow.coupling_output_torque_nm,
+                   "N.m", "T_coupling_out = T_gearbox_out*eta_coupling",
+                   {"gearbox_output_torque_nm": flow.gearbox_output_torque_nm,
+                    "coupling_efficiency": eta_coupling}, "", ""),
                 _q("Pulley required torque", flow.pulley_required_torque_nm,
                    "N.m", "T = F*r",
                    {"force_n": resistance.f_running_n,
                     "pulley_radius_m": pulley_radius}, "", ""),
                 _q("Torque imbalance", flow.torque_imbalance_nm, "N.m",
-                   "T_gearbox_out - T_pulley_req",
-                   {}, "", "", flow.status),
+                   "T_coupling_out - T_pulley_req",
+                   {"coupling_output_torque_nm": flow.coupling_output_torque_nm,
+                    "pulley_required_torque_nm": flow.pulley_required_torque_nm},
+                   "", "", flow.status),
             ],
             warnings=list(flow.warnings),
             status=flow.status,
@@ -442,6 +578,9 @@ class ConveyorEngine:
             key="coupling",
             title="Coupling check",
             quantities=[
+                _q("Coupling efficiency", drive.coupling.efficiency, "-",
+                   "User/input or rigid-coupling assumption",
+                   {"coupling_type": drive.coupling.type}, ["Rigid=1.0"]),
                 _q("Required coupling torque", coupling.required_torque_nm, "N.m",
                    "From gearbox output torque", {}, "", ""),
                 _q("Rated coupling torque",
@@ -574,7 +713,9 @@ class ConveyorEngine:
                    "SF = C0/P0", {}, "", REF_BEARING,
                 bearing_results[1].status),
             ],
-            warnings=[w for b in bearing_results for w in b.warnings],
+            warnings=[* (w for b in bearing_results for w in b.warnings),
+                      "Basic ISO 281 L10 life; variable load, reliability and "
+                      "ISO 281 modification factors are not applied."],
             status=(STATUS_ERROR if any(b.status == STATUS_ERROR for b in bearing_results)
                     else STATUS_WARNING if any(b.status == STATUS_WARNING for b in bearing_results)
                     else STATUS_OK),
@@ -585,6 +726,10 @@ class ConveyorEngine:
             spec.pulley.drive_diameter_m, spec.pulley.drive_face_m,
             _material(spec.pulley.drive_material), spec.pulley.drive_lagging_mm,
             tension, resistance.f_running_n, 180.0,
+            shell_thickness_mm=spec.pulley.shell_thickness_mm,
+            end_disc_thickness_mm=spec.pulley.end_disc_thickness_mm,
+            hub_diameter_m=spec.pulley.hub_diameter_m,
+            hub_length_m=spec.pulley.hub_length_m,
         )
         analysis.sections["pulley_design"] = SectionResult(
             key="pulley_design",
@@ -596,17 +741,39 @@ class ConveyorEngine:
                 _q("Slack-side tension", pulley.t2_n, "N", "T2 = T1 - F",
                    {}, "", REF_BELT),
                 _q("Pulley radial load", pulley.radial_load_n, "N",
-                   "F_r = T1 + T2 (180 deg wrap)",
-                   {"t1_n": pulley.t1_n, "t2_n": pulley.t2_n},
-                   ["Assumes both strands act on the shaft"], REF_BELT),
+                   "F_r=sqrt(T1^2+T2^2+2*T1*T2*cos(180-wrap))",
+                   {"t1_n": pulley.t1_n, "t2_n": pulley.t2_n,
+                    "wrap_deg": 180.0},
+                   ["Vector sum of strand tensions; 180 deg gives T1+T2"],
+                   REF_BELT),
                 _q("Drive torque", pulley.torque_n_m, "N.m",
                    "T = F*r",
                    {"force_n": resistance.f_running_n,
                     "radius_m": pulley.radius_m}, "", ""),
+                _q("Pulley shell mass", pulley.mass_components.get("shell_kg", 0.0),
+                   "kg", "Ring volume*density",
+                   {"diameter_m": pulley.diameter_m,
+                    "face_m": pulley.face_m},
+                   ["Preliminary shell geometry"]),
+                _q("Pulley end-disc mass",
+                   pulley.mass_components.get("end_discs_kg", 0.0), "kg",
+                   "2 solid discs",
+                   {"diameter_m": pulley.diameter_m,
+                    "face_m": pulley.face_m}, ["Preliminary geometry"]),
+                _q("Pulley hub mass", pulley.mass_components.get("hub_kg", 0.0),
+                   "kg", "Hub cylinder", {"diameter_m": pulley.diameter_m},
+                   ["Preliminary hub geometry"]),
+                _q("Pulley lagging mass",
+                   pulley.mass_components.get("lagging_kg", 0.0), "kg",
+                   "Ring volume*density", {"lagging_mm": pulley.lagging_mm},
+                   ["Lagging density assumption"]),
                 _q("Pulley mass", pulley.mass_kg, "kg",
-                   "Approximate solid disc + lagging",
-                   {"diameter_m": pulley.diameter_m, "face_m": pulley.face_m},
-                   ["Real pulley has hubs/rings"], ""),
+                   "Shell+discs+hub+lagging",
+                   {"components": pulley.mass_components}, [""]),
+                _q("Pulley mass inertia", pulley.inertia_kgm2, "kg.m2",
+                   "Sum of component inertias",
+                   {"mass_components": pulley.mass_components},
+                   ["Solid-ring/solid-disc approximations"]),
             ],
             warnings=list(pulley.warnings),
             status=pulley.status,
@@ -668,7 +835,9 @@ class ConveyorEngine:
                 _q("Deflection limit", frame.deflection_limit_m * 1000.0, "mm",
                    "L/250", {"span_m": frame.span_m}, "", ""),
             ],
-            warnings=list(frame.warnings),
+            warnings=[*frame.warnings,
+                      "UDL beam only; point loads, drive loads and local "
+                      "buckling are not modelled."],
             status=frame.status,
             inputs={"section": frame.section, "calculation": frame.to_dict()},
         )

@@ -80,6 +80,7 @@ class GearboxSpec(_Base):
     ])
     input_speed_rpm: float = Field(default=1450, gt=0)
     mesh_efficiency: float = Field(default=0.98, gt=0, le=1)
+    inertia_kgm2: float | None = Field(default=None, ge=0)
     oil_temperature_c: float = Field(default=60, ge=-40, le=150)
     thermal_limit_kw: float | None = Field(default=None, gt=0)
 
@@ -106,6 +107,8 @@ class MotorSpec(_Base):
     service_factor: float = Field(default=1.25, gt=1)
     starting_torque_ratio: float = Field(default=1.8, gt=0)
     power_factor: float = Field(default=0.85, gt=0, le=1)
+    supply_phases: Literal["three_phase", "single_phase"] = "three_phase"
+    inertia_kgm2: float | None = Field(default=None, ge=0)
     catalog: str = "generic_standard_industrial"
 
     @field_validator("catalog")
@@ -120,6 +123,8 @@ class CouplingSpec(_Base):
     type: Literal["rigid", "flexible"] = "rigid"
     rated_torque_nm: float | None = Field(default=100.0, gt=0)
     safety_factor: float = Field(default=1.5, gt=1)
+    efficiency: float = Field(default=1.0, gt=0, le=1)
+    inertia_kgm2: float | None = Field(default=None, ge=0)
 
 
 class RadialLoad(_Base):
@@ -178,6 +183,12 @@ class PulleySpec(_Base):
     idler_face_m: float = Field(default=0.02, gt=0)
     idler_spacing_m: float = Field(default=1.2, gt=0)
     idler_material: str = "S235JR"
+    # Preliminary pulley mass components.  Defaults are explicit assumptions,
+    # not supplier geometry; set them from the selected pulley drawing.
+    shell_thickness_mm: float = Field(default=6.0, ge=0, le=50)
+    end_disc_thickness_mm: float = Field(default=10.0, ge=0, le=50)
+    hub_diameter_m: float = Field(default=0.08, gt=0, le=2)
+    hub_length_m: float = Field(default=0.08, gt=0, le=2)
 
 
 class FrameSpec(_Base):
@@ -219,9 +230,13 @@ class ConveyorSpec(_Base):
     ambient_temp_c: float = Field(default=25.0, ge=-40, le=80)
     design_hours: float = Field(default=20000.0, gt=0)
     load_case: Literal["continuous", "intermittent"] = "continuous"
+    # Starting time from rest to belt speed; used by the equivalent-mass/
+    # inertia start-up model.  A longer start reduces acceleration torque.
+    start_time_s: float = Field(default=10.0, gt=0)
 
 
 class DriveSpec(_Base):
+    supply_voltage_v: float = Field(default=400.0, gt=0)
     motor: MotorSpec = Field(default_factory=MotorSpec)
     gearbox: GearboxSpec = Field(default_factory=GearboxSpec)
     coupling: CouplingSpec = Field(default_factory=CouplingSpec)

@@ -9,7 +9,7 @@ All calculations use SI units internally. The engine is independent of the
 UI; see :mod:`conveyor_engineering.engine`.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from .core.data_models import SystemInput
 from .engine import ConveyorEngine, analyze_system

@@ -1,4 +1,8 @@
-# Báo cáo hoàn thành – Conveyor Engineering System (CES) 1.0.0
+# Báo cáo hoàn thành – Conveyor Engineering System (CES) 1.0.0 (mốc đầu)
+
+> Cập nhật 1.1.0: audit/refactor/upgrade xem
+> `reports/engineering_audit/CES_ENGINEERING_UPGRADE_REPORT.md`. Báo cáo này
+> giữ lại mốc 1.0.0 trước các chỉnh sửa 1.1.0.
 
 Ngày: 2026-12-16
 Môi trường: Windows 11, Python 3.14.9, venv `.venv`

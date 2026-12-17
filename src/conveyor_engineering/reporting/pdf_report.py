@@ -126,7 +126,7 @@ def export_pdf(analysis: SystemAnalysis, path: str | Path,
     story.append(Spacer(1, 12 * mm))
     cover_data = [
         ["Report generated", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")],
-        ["CES version", "1.0.0"],
+        ["CES version", "1.1.0"],
         ["Calculation status", "OK" if analysis.ok() else "WITH ERRORS/WARNINGS"],
         ["Number of sections", str(len(analysis.sections))],
         ["Warnings / errors", f"{len(analysis.warnings)} / {len(analysis.errors)}"],
@@ -217,11 +217,22 @@ def export_pdf(analysis: SystemAnalysis, path: str | Path,
         "Shaft: solid circular shaft, simply supported beam bending, constant "
         "torque, iterative sizing for static/fatigue strength and deflection. "
         "Fatigue uses a modified Goodman relation with an assumed alternating "
-        "fraction and a keyway fatigue factor.",
+        "fraction and a keyway fatigue factor applied to torsion; nominal "
+        "bending is not combined in a bimoment diagram.",
         "Bearings: equivalent dynamic/static loads, ISO 281 basic L10 life and "
-        "static safety factor using representative catalogue values.",
+        "static safety factor using representative catalogue values. Variable "
+        "load, reliability and ISO 281 modification factors are not applied.",
         "Frame: simply supported beam under UDL with standard rolled-section "
-        "properties; preliminary screening only.",
+        "properties; preliminary screening only. Point loads, drive loads and "
+        "local buckling are not modelled.",
+        "Start-up: equivalent mass m_eq=(m_belt+m_G)*L, J_mass=m_eq*R^2, "
+        "J_drive=J_pulley+n*J_idler and J_motor_eq=J_m+J_c+J_gb/i^2. "
+        "T_acc=J_total*omega/t_start and F_A=(J_mass+J_drive)*v/(R^2*t_start). "
+        "This is a quasi-static constant-acceleration model; motor/gearbox/"
+        "coupling inertias must be supplied for a complete assessment.",
+        "Pulley: shell, end discs, hub and lagging are massed separately. "
+        "Radial load is the vector sum sqrt(T1^2+T2^2+2*T1*T2*cos(180-wrap)). "
+        "Default shell/end-disc/hub dimensions are preliminary assumptions.",
     ]
     for text in method_text:
         story.append(_p("- " + text, body))
@@ -479,6 +490,23 @@ def export_pdf(analysis: SystemAnalysis, path: str | Path,
         "points only; no FEM model or CAD geometry is generated automatically.",
         body,
     ))
+    story.append(Spacer(1, 3 * mm))
+    story.append(_p("Model limitations:", body))
+    for text in [
+        "Start-up torque is incomplete without motor/gearbox/coupling inertia "
+        "values; the model then uses mass, pulley and roller inertia only.",
+        "Pulley shell/end-disc/hub dimensions are defaults or user inputs; they "
+        "are not a supplier drawing. The shaft is solid with constant torsion "
+        "and nominal bending, not a bimoment/keyway/shoulder detailed check.",
+        "Bearings use basic L10 life and representative catalogue values; "
+        "variable load, reliability and ISO 281 modification factors are not "
+        "applied. The frame is a UDL beam; point/drive loads and buckling are "
+        "not modelled. Gear checks are preliminary and not a full ISO 6336 "
+        "calculation.",
+        "All catalogues are generic representative values. Replace them with "
+        "manufacturer data before procurement or final design.",
+    ]:
+        story.append(_p("- " + text, small))
     story.append(Spacer(1, 10 * mm))
     story.append(_p("Prepared by: ________________________ | "
                    "Date: ________________________", center))

@@ -115,7 +115,7 @@ class SystemAnalysis:
     sections: Dict[str, SectionResult] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
-    engine_version: str = "1.0.0"
+    engine_version: str = "1.1.0"
 
     def section(self, key: str) -> Optional[SectionResult]:
         return self.sections.get(key)

@@ -36,6 +36,7 @@ class PowerFlowResult:
     pulley_power_kw: float
     total_loss_kw: float
     gearbox_output_torque_nm: float
+    coupling_output_torque_nm: float
     pulley_required_torque_nm: float
     torque_imbalance_nm: float
     status: str
@@ -59,6 +60,7 @@ class PowerFlowResult:
             "pulley_power_kw": self.pulley_power_kw,
             "total_loss_kw": self.total_loss_kw,
             "gearbox_output_torque_nm": self.gearbox_output_torque_nm,
+            "coupling_output_torque_nm": self.coupling_output_torque_nm,
             "pulley_required_torque_nm": self.pulley_required_torque_nm,
             "torque_imbalance_nm": self.torque_imbalance_nm,
             "status": self.status,
@@ -111,14 +113,16 @@ def build_power_flow(motor_spec: MotorSpec, gearbox: GearboxDesignResult,
         "Drive pulley", pulley_speed, pulley_torque, p_belt / 1000.0, 1.0, 0.0,
     ))
 
-    imbalance = gearbox.output_torque_nm - pulley_torque
+    # Compare the torque at the coupling output with the torque required at
+    # the pulley; the gearbox output is before the coupling.
+    imbalance = t_coupling_out - pulley_torque
     loss_kw = p_motor / 1000.0 - p_belt / 1000.0
     warnings: List[str] = []
     status = STATUS_OK
     if abs(imbalance) > max(1.0, 0.01 * pulley_torque):
         status = STATUS_WARNING
         warnings.append(
-            f"Gearbox output torque ({gearbox.output_torque_nm:,.1f} N.m) and "
+            f"Coupling output torque ({t_coupling_out:,.1f} N.m) and "
             f"pulley required torque ({pulley_torque:,.1f} N.m) differ by "
             f"{imbalance:,.1f} N.m."
         )
@@ -132,6 +136,7 @@ def build_power_flow(motor_spec: MotorSpec, gearbox: GearboxDesignResult,
         pulley_power_kw=p_belt / 1000.0,
         total_loss_kw=loss_kw,
         gearbox_output_torque_nm=gearbox.output_torque_nm,
+        coupling_output_torque_nm=t_coupling_out,
         pulley_required_torque_nm=pulley_torque,
         torque_imbalance_nm=imbalance,
         status=status,

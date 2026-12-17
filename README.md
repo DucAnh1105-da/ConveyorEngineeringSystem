@@ -6,7 +6,7 @@ lưu trữ dự án và tối ưu sàng lọc. Mục tiêu là tính liên kết
 đến động cơ, hộp giảm tốc, bánh răng, trục, bearing, tang dẫn động/con lăn và
 khung, có kiểm nghiệm và truy xuất công thức/giả thiết/nguồn tham chiếu.
 
-Đây là bản 1.0.0 dành cho nghiên cứu và sàng lọc kỹ thuật. **Không dùng thay thế**
+Đây là bản 1.1.0 dành cho nghiên cứu và sàng lọc kỹ thuật. **Không dùng thay thế**
 thiết bị được chứng nhận, phê duyệt nhà sản xuất hoặc kiểm định pháp lý.
 
 ## 1. Tính năng chính
@@ -16,7 +16,14 @@ thiết bị được chứng nhận, phê duyệt nhà sản xuất hoặc ki�
 - Lực căng T1/T2 tại tang dẫn động, tỷ số căng, góc ôm và hệ số ma sát.
 - Công suất băng tải, công suất trục động cơ, hiệu suất hộp giảm tốc/coupling.
 - Chọn động cơ từ catalog generic: công suất định mức, mô-men, mô-men khởi
-  động, dòng điện 3 pha 400 V (ước tính).
+  động, dòng điện 3 pha 400 V hoặc 1 pha 230 V (ước tính, theo
+  `supply_phases` và `supply_voltage_v`).
+- Khởi động tương đương: m_eq=(m_belt+m_G)L, J_mass=m_eq*R², J_drive=
+  J_pulley+n*J_idler, J_motor_eq=J_m+J_c+J_gb/i², T_acc=J_total*omega/t_start
+  và F_A=(J_mass+J_drive)*v/(R²*t_start); quán tính động cơ/hộp/coupling là
+  dữ liệu tuỳ chọn.
+- Tang: khối lượng shell/end discs/hub/lagging tách riêng; lực radial là tổng
+  vector sqrt(T1²+T2²+2*T1*T2*cos(180-wrap)) thay vì mặc định T1+T2.
 - Thiết kế hộp giảm tốc 2 tầng, bánh răng trụ, lực ăn khớp, kiểm bền uốn/tiếp
   xúc theo phương pháp Lewis/Hertz sơ bộ, hiệu suất.
 - Thiết kế trục: đường kính lặp, mô-men uốn/xoắn, ứng suất tương đương, bền
@@ -33,7 +40,7 @@ thiết bị được chứng nhận, phê duyệt nhà sản xuất hoặc ki�
 - Adapter MecEng để đối chiếu von Mises; adapter Gmsh/Ansys/SolidWorks là điểm
   mở rộng có kiểm tra availability, không giả tạo kết quả.
 
-Engine hiện có **17 section** tính toán; mỗi kết quả gồm giá trị, đơn vị, công
+Engine hiện có **18 section** tính toán; mỗi kết quả gồm giá trị, đơn vị, công
 thức, inputs, giả thiết, nguồn tham chiếu và trạng thái (`ok`/`warning`/`error`).
 
 ## 2. Kiến trúc và phân lớp
@@ -42,7 +49,7 @@ thức, inputs, giả thiết, nguồn tham chiếu và trạng thái (`ok`/`war
 src/conveyor_engineering/
   core/            units, constants, materials, validation, data_models, results
   specification/   project persistence/history (JSON+SQLite), conveyor input helpers
-  conveyor/        geometry, capacity, resistance, belt_tension, belt_selection
+  conveyor/        geometry, capacity, resistance, startup, belt_tension, belt_selection
   drivetrain/      motor, gearbox, gear, coupling, power_flow
   mechanical/      shaft, bearing, pulley, roller, frame
   verification/    strength, fatigue, deflection, safety_factor
@@ -141,8 +148,9 @@ ces-calc --quiet
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-Kết quả hiện tại: **76 passed**, 0 failed (gồm unit, integration, validation,
-hypothesis, GUI offscreen, reports, storage, optimization, CLI). Test GUI dùng
+Kết quả hiện tại: **88 passed**, 0 failed (gồm unit, integration, validation,
+benchmark độc lập, hypothesis, GUI offscreen, reports, storage, optimization, CLI).
+Test GUI dùng
 `QT_QPA_PLATFORM=offscreen` nên không cần display.
 
 Nếu chưa cài `mecheng`, test MecEng cross-check sẽ skip; còn khi chạy engine
@@ -150,12 +158,12 @@ mặc định mà thiếu MecEng, verification ghi “skipped” thay vì crash.
 
 ## 5. Báo cáo PDF và Excel
 
-PDF (bản test 11 trang) gồm:
+PDF (bản test 13 trang) gồm:
 
 1. Design inputs.
 2. Calculation method and references (ISO 5048/DIN 22101, ISO 281, ISO 6336,
    Shigley, catalog caveats).
-3. Calculation results: 17 sections, mỗi section bảng quantity/value/unit/formula/
+3. Calculation results: 18 sections, mỗi section bảng quantity/value/unit/formula/
    status; cảnh báo.
 4. Step-by-step substitution: công thức năng suất, lực cản chạy/khởi động, căng
    T1/T2, công suất băng, ứng suất uốn và ứng suất tương đương kèm số thay.
@@ -194,11 +202,17 @@ nếu tái sử dụng; bản MIT của CES ở `LICENSE`.
 - Gear dùng Lewis/Hertz sơ bộ, không phải toàn bộ ISO 6336-1/-2 (hệ số load
   dynamic, surface durability, size/factor, life). Bearing dùng ISO 281 basic L10
   với C/P catalog generic; không phải modified life/load spectrum.
+- Start-up dùng quasi-static constant acceleration; nếu không cung cấp quán
+  tính động cơ/hộp/coupling thì mô hình chỉ dùng khối lượng, tang và con lăn.
+  Không mô hình đàn hồi, slip, soft-starter hoặc ripple mô-men.
+- Pulley shell/end-disc/hub là giả thiết sơ bộ (mặc định 6/10/80/80 mm), không
+  phải bản vẽ nhà sản xuất.
 - Shaft fatigue dùng Goodman với giả định phân số alternating và hệ số keyway;
-  không có load spectrum/cycle count. Keyway chỉ áp dụng cho torsion, bending
-  nominal; cần kiểm chi tiết keyway/shoulder riêng.
+  không có load spectrum/cycle count. Keyway áp dụng cho torsion; bending là
+  nominal, chưa có bimoment 2 mặt phẳng/shoulder chi tiết.
+- Bearing dùng ISO 281 basic L10; không có modified life/load spectrum/reliability.
 - Frame là simply-supported beam UDL với section catalog; không có buckling cục
-  bộ, weld, connection, hay mô hình FEM.
+  bộ, weld, connection, tải tập trung/tải động, hay mô hình FEM.
 - Không tự động sinh CAD/STEP/FEM trong 1.0. Gmsh adapter có writer MSH tối giản
   cho explicit points/elements; Ansys/SolidWorks adapter chủ động raise
   `NotImplementedError`/kiểm tra availability, không tạo kết quả giả.
