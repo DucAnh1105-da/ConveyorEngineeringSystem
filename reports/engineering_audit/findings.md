@@ -19,4 +19,4 @@ Báo cáo chính: `CES_ENGINEERING_UPGRADE_REPORT.md`. File này ghi nhanh ID/m�
 
 **Không còn CRITICAL mở.** HIGH F-01/F-02/F-03 và MEDIUM F-12 đã sửa; F-04–F-08 là hạn chế mô hình MEDIUM, không phải lỗi công thức đã biết. F-05–F-11 là bổ sung/tài liệu/low-risk.
 
-**Không commit/push.** Thay đổi nằm trong working tree; chưa có remote/đăng nhập GitHub được sử dụng.
+**Đã commit/push** implementation `9463222` lên `DucAnh1105-da/ConveyorEngineeringSystem` (master); cập nhật tài liệu trong commit tiếp theo.
