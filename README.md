@@ -55,8 +55,8 @@ src/conveyor_engineering/
   verification/    strength, fatigue, deflection, safety_factor
   integrations/    mecheng_adapter, gmsh_adapter, ansys_adapter, solidworks_adapter
   optimization/    sizing (belt width), design_search (width/speed grid)
-  reporting/       pdf_report, excel_report, bom, charts
-  ui/              main_window (9 pages), main (console entry)
+  reporting/       pdf_report, excel_report, bom, charts (optional)
+  ui/              main_window (4 pages), main (console entry)
   engine.py        analysis orchestration, 17 sections, warnings/errors
   cli.py           headless CLI
 ```
@@ -87,7 +87,7 @@ Trên bash/WSL (nếu dùng):
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[all]"
+pip install -e ".[gui]"
 ```
 
 Cài đặt theo đúng chức năng để tránh tải thư viện không cần thiết:
