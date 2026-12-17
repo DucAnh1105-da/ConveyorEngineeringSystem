@@ -34,7 +34,26 @@ __all__ = ["export_pdf"]
 
 
 def _register_fonts():
-    # Use ReportLab's built-in fonts so PDF export does not require Matplotlib.
+    """Use a system Unicode font when available; Matplotlib is not required."""
+    try:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+
+        candidates = [
+            (Path("C:/Windows/Fonts/arial.ttf"),
+             Path("C:/Windows/Fonts/arialbd.ttf")),
+            (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+             Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
+            (Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
+             Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf")),
+        ]
+        for regular, bold in candidates:
+            if regular.exists() and bold.exists():
+                pdfmetrics.registerFont(TTFont("CESUnicode", str(regular)))
+                pdfmetrics.registerFont(TTFont("CESUnicode-Bold", str(bold)))
+                return "CESUnicode", "CESUnicode-Bold"
+    except Exception:
+        pass
     return "Helvetica", "Helvetica-Bold"
 
 
