@@ -29,27 +29,12 @@ from reportlab.platypus import (
 from ..core.data_models import SystemInput
 from ..core.results import SystemAnalysis
 from .bom import build_bom
-from .charts import make_charts
 
 __all__ = ["export_pdf"]
 
 
 def _register_fonts():
-    try:
-        import matplotlib
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-
-        base = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-        regular = base / "DejaVuSans.ttf"
-        bold = base / "DejaVuSans-Bold.ttf"
-        if regular.exists():
-            pdfmetrics.registerFont(TTFont("DejaVu", str(regular)))
-        if bold.exists():
-            pdfmetrics.registerFont(TTFont("DejaVu-Bold", str(bold)))
-            return "DejaVu", "DejaVu-Bold"
-    except Exception:
-        pass
+    # Use ReportLab's built-in fonts so PDF export does not require Matplotlib.
     return "Helvetica", "Helvetica-Bold"
 
 
@@ -429,9 +414,18 @@ def export_pdf(analysis: SystemAnalysis, path: str | Path,
         "Red bars indicate a safety factor below its target.",
         small,
     ))
-    charts = make_charts(analysis)
-    tmpdir = Path(tempfile.mkdtemp(prefix="ces_charts_"))
-    atexit.register(shutil.rmtree, tmpdir, True)
+    try:
+        from .charts import make_charts
+        charts = make_charts(analysis)
+    except ImportError:
+        charts = {}
+        story.append(_p(
+            "Optional charts were omitted. Install the plot extra to include figures.",
+            small,
+        ))
+    tmpdir = Path(tempfile.mkdtemp(prefix="ces_charts_")) if charts else None
+    if tmpdir is not None:
+        atexit.register(shutil.rmtree, tmpdir, True)
     paths: dict[str, Path] = {}
     for key, figure in charts.items():
         path = tmpdir / f"{key}.png"
