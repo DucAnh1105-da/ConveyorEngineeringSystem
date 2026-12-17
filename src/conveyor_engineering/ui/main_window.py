@@ -1,8 +1,7 @@
-"""PySide6 desktop interface for the Conveyor Engineering System.
+"""Lightweight four-page PySide6 desktop interface for CES.
 
-The GUI contains a single input form and nine navigation pages.  Every
-"calculate" action calls the same :func:`conveyor_engineering.engine.analyze_system`
-used by the CLI/tests; no formula lives in the view.
+Every calculate action uses the same analysis engine as the CLI and tests.
+The GUI does not import plotting or report backends until the user requests them.
 """
 
 from __future__ import annotations
@@ -13,8 +12,6 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -58,7 +55,6 @@ from ..core.results import STATUS_ERROR, STATUS_OK, STATUS_WARNING
 from ..engine import analyze_system
 from ..mechanical.frame import FRAME_SECTIONS
 from ..reporting import export_excel, export_pdf
-from ..reporting.charts import make_charts
 from ..specification.project import append_history, load_project, save_project
 
 
@@ -90,17 +86,7 @@ class MainWindow(QMainWindow):
         outer = QHBoxLayout(central)
         navigation = QListWidget()
         navigation.setFixedWidth(230)
-        pages = [
-            "Dashboard",
-            "Conveyor Specification",
-            "Conveyor Mechanics",
-            "Motor Selection",
-            "Gearbox Design",
-            "Shaft & Bearing",
-            "Pulley & Roller",
-            "System Verification",
-            "Engineering Reports",
-        ]
+        pages = ["Overview", "Inputs", "Results", "Reports"]
         for page in pages:
             navigation.addItem(page)
         navigation.currentRowChanged.connect(self._navigate)
@@ -108,39 +94,19 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.dashboard = self._build_dashboard()
         self.specimen = self._build_specification()
-        self.mechanics = self._build_result_page(
-            "Conveyor mechanics",
-            ["conveyor_capacity", "conveyor_resistance",
-             "conveyor_tension", "belt_selection"],
-        )
-        self.motor_page = self._build_result_page(
-            "Motor and power flow",
-            ["power_requirement", "motor_selection", "gearbox_design",
-             "power_flow"],
-        )
-        self.gearbox_page = self._build_result_page(
-            "Gearbox and gear design",
-            ["gearbox_design", "gear_design", "coupling"],
-        )
-        self.shaft_page = self._build_result_page(
-            "Shaft and bearing design",
-            ["shaft_design", "bearing_design"],
-        )
-        self.pulley_page = self._build_result_page(
-            "Pulley, roller and frame design",
-            ["pulley_design", "roller_design", "frame_design"],
-        )
-        self.verification_page = self._build_result_page(
-            "System verification",
-            ["verification"],
+        self.results_page = self._build_result_page(
+            "Calculation results",
+            [
+                "conveyor_capacity", "conveyor_resistance", "conveyor_tension",
+                "belt_selection", "power_requirement", "motor_selection",
+                "gearbox_design", "gear_design", "power_flow", "coupling",
+                "shaft_design", "bearing_design", "pulley_design",
+                "roller_design", "frame_design", "verification",
+            ],
         )
         self.reports = self._build_reports()
 
-        for page in (
-            self.dashboard, self.specimen, self.mechanics, self.motor_page,
-            self.gearbox_page, self.shaft_page, self.pulley_page,
-            self.verification_page, self.reports,
-        ):
+        for page in (self.dashboard, self.specimen, self.results_page, self.reports):
             self.stack.addWidget(page)
 
         outer.addWidget(navigation)
@@ -174,20 +140,10 @@ class MainWindow(QMainWindow):
         self.calculate_button = QPushButton("Calculate all")
         self.save_button = QPushButton("Save project")
         self.open_button = QPushButton("Open project")
-        self.pdf_button = QPushButton("Export PDF")
-        self.excel_button = QPushButton("Export Excel")
-        self.history_button = QPushButton("Save history")
-        for button in (
-            self.calculate_button, self.save_button, self.open_button,
-            self.pdf_button, self.excel_button, self.history_button,
-        ):
+        for button in (self.calculate_button, self.save_button, self.open_button):
             row.addWidget(button)
         layout.addWidget(buttons)
 
-        self.chart_canvas = FigureCanvasQTAgg(Figure(figsize=(6.0, 2.2)))
-        self.chart_canvas.setMinimumHeight(220)
-        layout.addWidget(QLabel("Safety-factor chart"))
-        layout.addWidget(self.chart_canvas, 2)
         self.log = QTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(160)
@@ -197,9 +153,6 @@ class MainWindow(QMainWindow):
         self.calculate_button.clicked.connect(self._calculate)
         self.save_button.clicked.connect(self._save_project)
         self.open_button.clicked.connect(self._open_project)
-        self.pdf_button.clicked.connect(self._export_pdf)
-        self.excel_button.clicked.connect(self._export_excel)
-        self.history_button.clicked.connect(self._save_history)
         return page
 
     def _build_specification(self) -> QWidget:
@@ -323,6 +276,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Section warnings / notes"))
         layout.addWidget(log, 1)
         self.results[title] = (table, log)
+        self.result_section_keys = section_keys
         return page
 
     def _build_reports(self) -> QWidget:
@@ -544,10 +498,6 @@ class MainWindow(QMainWindow):
             return
         self._refresh_dashboard()
         self._refresh_results()
-        charts = make_charts(self.analysis)
-        if "safety_factors" in charts:
-            self.chart_canvas.figure = charts["safety_factors"]
-            self.chart_canvas.draw()
         self.statusBar().showMessage(
             f"Calculation {'OK' if self.analysis.ok() else 'with errors/warnings'} "
             f"({len(self.analysis.warnings)} warnings, {len(self.analysis.errors)} errors)."
@@ -604,17 +554,7 @@ class MainWindow(QMainWindow):
     def _refresh_results(self) -> None:
         if self.analysis is None:
             return
-        mapping = {
-            "Conveyor mechanics": ["conveyor_capacity", "conveyor_resistance",
-                                   "conveyor_tension", "belt_selection"],
-            "Motor and power flow": ["power_requirement", "motor_selection",
-                                     "gearbox_design", "power_flow"],
-            "Gearbox and gear design": ["gearbox_design", "gear_design", "coupling"],
-            "Shaft and bearing design": ["shaft_design", "bearing_design"],
-            "Pulley, roller and frame design": ["pulley_design", "roller_design",
-                                                "frame_design"],
-            "System verification": ["verification"],
-        }
+        mapping = {"Calculation results": self.result_section_keys}
         for title, keys in mapping.items():
             table, log = self.results.get(title, (None, None))
             if table is None:
